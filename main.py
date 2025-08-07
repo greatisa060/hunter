@@ -173,18 +173,31 @@ async def collect_message_text(message: Message):
         name_handle_data[message.chat.id]["collected_text"] += content + "\n"
     collected_message_ids.setdefault(message.chat.id, set()).add(message.message_id)
 
-# ---- Dummy HTTP server for Render ----
+# ---- Modified HTTP server run inside thread ----
 async def handle_health_check(request):
     return web.Response(text="Bot is alive")
 
 def run_http_server():
-    app = web.Application()
-    app.router.add_get("/", handle_health_check)
-    port = int(os.getenv("PORT", 10000))
-    web.run_app(app, port=port)
+    async def _run():
+        app = web.Application()
+        app.router.add_get("/", handle_health_check)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        port = int(os.getenv("PORT", 10000))
+        site = web.TCPSite(runner, '0.0.0.0', port)
+        await site.start()
+        logging.info(f"HTTP server running on port {port}")
+
+        # Keep the server running forever
+        while True:
+            await asyncio.sleep(3600)
+
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    loop.run_until_complete(_run())
 
 # ---- Run HTTP server + Bot together ----
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    threading.Thread(target=run_http_server).start()
+    threading.Thread(target=run_http_server, daemon=True).start()
     asyncio.run(dp.start_polling(bot))
